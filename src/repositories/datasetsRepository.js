@@ -302,6 +302,70 @@ export async function getFacets(query) {
   };
 }
 
+/**
+ * 关键词词云统计
+ * 基于 datasets.keywords 数组字段聚合，支持按学科、开放状态过滤。
+ * 每个关键词返回：word（原文）、datasetCount（含该词的数据集数量）、value（同 datasetCount，用于词云字号）。
+ *
+ * @param {Object} opts
+ * @param {number} [opts.top=50]       返回前 N 个关键词
+ * @param {string} [opts.discipline]   按学科过滤
+ * @param {string} [opts.status]       'open' | 'restricted' 按开放状态过滤
+ */
+export async function getKeywordCloud({ top = 50, discipline, status } = {}) {
+  const values = [];
+  const extraConditions = [];   // 追加到 WHERE 而非 FROM
+
+  if (discipline) {
+    values.push(discipline);
+    extraConditions.push(`d.discipline_name = $${values.length}`);
+  }
+  if (status === 'open') {
+    extraConditions.push('d.is_opened = true');
+  } else if (status === 'restricted') {
+    extraConditions.push('d.is_opened = false');
+  }
+
+  const extraWhere = extraConditions.length
+    ? `AND ${extraConditions.join(' AND ')}`
+    : '';
+
+  values.push(Number(top) || 50);
+  const topParam = `$${values.length}`;
+
+  // UNNEST → split by common delimiters → trim → aggregate by distinct dataset
+  // [[:space:]] 是 PostgreSQL POSIX 标准空白类，比 \s 更可靠
+  const sql = `
+    WITH raw_kw AS (
+      SELECT
+        d.id,
+        TRIM(piece) AS word
+      FROM datasets d
+      CROSS JOIN LATERAL UNNEST(d.keywords) AS kw
+      CROSS JOIN LATERAL REGEXP_SPLIT_TO_TABLE(kw, '[,;；、[:space:]]+') AS piece
+      WHERE kw IS NOT NULL AND kw <> ''
+        AND TRIM(piece) <> ''
+        ${extraWhere}
+    )
+    SELECT
+      word,
+      COUNT(DISTINCT id)::int  AS dataset_count,
+      COUNT(*)::int            AS occurrence_count
+    FROM raw_kw
+    WHERE LENGTH(word) >= 2
+    GROUP BY word
+    ORDER BY dataset_count DESC, occurrence_count DESC
+    LIMIT ${topParam}
+  `;
+
+  const { rows } = await pool.query(sql, values);
+  return rows.map(r => ({
+    word:         r.word,
+    value:        r.dataset_count,
+    datasetCount: r.dataset_count,
+  }));
+}
+
 export async function getDatasetByGuid(guid) {
   const datasetResult = await pool.query(
     'SELECT * FROM datasets WHERE guid = $1',

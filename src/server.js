@@ -2,6 +2,7 @@ import express from 'express';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { datasetsRouter } from './routes/datasets.js';
+import { topicsRouter } from './routes/topics.js';
 
 const app = express();
 
@@ -25,6 +26,7 @@ app.get('/health', async (_req, res, next) => {
 });
 
 app.use('/api/datasets', datasetsRouter);
+app.use('/api/topics', topicsRouter);
 
 app.use((error, _req, res, _next) => {
   console.error(error);

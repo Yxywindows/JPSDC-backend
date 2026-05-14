@@ -1,5 +1,5 @@
 import express from 'express';
-import { getDatasetByGuid, getFacets, getOrgStats, getStats, getThemes, listDatasets } from '../repositories/datasetsRepository.js';
+import { getDatasetByGuid, getFacets, getKeywordCloud, getOrgStats, getStats, getThemes, listDatasets } from '../repositories/datasetsRepository.js';
 
 export const datasetsRouter = express.Router();
 
@@ -35,6 +35,21 @@ datasetsRouter.get('/themes', async (_req, res, next) => {
   try {
     const themes = await getThemes();
     res.json(themes);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/datasets/keyword-cloud?top=50&discipline=xxx&status=open
+datasetsRouter.get('/keyword-cloud', async (req, res, next) => {
+  try {
+    const { top, discipline, status } = req.query;
+    const result = await getKeywordCloud({
+      top: top ? Number(top) : 50,
+      discipline: discipline || undefined,
+      status: status || undefined,
+    });
+    res.json(result);
   } catch (error) {
     next(error);
   }
