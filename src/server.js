@@ -2,6 +2,7 @@ import express from 'express';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { datasetsRouter } from './routes/datasets.js';
+import { kxsjRouter } from './routes/kxsj.js';
 import { topicsRouter } from './routes/topics.js';
 
 const app = express();
@@ -26,6 +27,7 @@ app.get('/health', async (_req, res, next) => {
 });
 
 app.use('/api/datasets', datasetsRouter);
+app.use('/api/kxsj', kxsjRouter);
 app.use('/api/topics', topicsRouter);
 
 app.use((error, _req, res, _next) => {
@@ -36,4 +38,3 @@ app.use((error, _req, res, _next) => {
 app.listen(config.port, () => {
   console.log(`backend listening on ${config.port}`);
 });
-

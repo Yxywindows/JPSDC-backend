@@ -1,0 +1,130 @@
+import express from 'express';
+import {
+  getKxsjCenterStats,
+  getKxsjOrgStats,
+  getKxsjResource,
+  getKxsjResourceFacets,
+  getKxsjResourceStats,
+  getKxsjResourceThemes,
+  getKxsjSpecial,
+  listKxsjResources,
+  listKxsjSpecials,
+} from '../repositories/kxsjRepository.js';
+
+export const kxsjRouter = express.Router();
+
+kxsjRouter.get('/resources', async (req, res, next) => {
+  try {
+    const result = await listKxsjResources(req.query);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/resources/stats', async (_req, res, next) => {
+  try {
+    const stats = await getKxsjResourceStats();
+    res.json(stats);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/resources/center-stats', async (_req, res, next) => {
+  try {
+    const stats = await getKxsjCenterStats();
+    res.json(stats);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/resources/org-stats', async (_req, res, next) => {
+  try {
+    const stats = await getKxsjOrgStats();
+    res.json(stats);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/resources/facets', async (_req, res, next) => {
+  try {
+    const facets = await getKxsjResourceFacets();
+    res.json(facets);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/resources/themes', async (_req, res, next) => {
+  try {
+    const themes = await getKxsjResourceThemes();
+    res.json(themes);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/resources/:id', async (req, res, next) => {
+  try {
+    const resource = await getKxsjResource(req.params.id);
+    if (!resource) {
+      res.status(404).json({ error: 'resource not found' });
+      return;
+    }
+    res.json({ data: resource });
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/logo-proxy', async (req, res, next) => {
+  try {
+    const { url } = req.query;
+    if (!url || typeof url !== 'string') {
+      res.status(400).json({ error: 'url required' });
+      return;
+    }
+    const parsed = new URL(url);
+    if (parsed.hostname !== 'kxsj.jssic.cn') {
+      res.status(403).json({ error: 'forbidden host' });
+      return;
+    }
+    const upstream = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!upstream.ok) {
+      res.status(upstream.status).end();
+      return;
+    }
+    const contentType = upstream.headers.get('content-type') ?? 'image/png';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const buf = await upstream.arrayBuffer();
+    res.send(Buffer.from(buf));
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/specials', async (req, res, next) => {
+  try {
+    const result = await listKxsjSpecials(req.query);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/specials/:id', async (req, res, next) => {
+  try {
+    const special = await getKxsjSpecial(req.params.id);
+    if (!special) {
+      res.status(404).json({ error: 'special not found' });
+      return;
+    }
+    res.json({ data: special });
+  } catch (error) {
+    next(error);
+  }
+});
