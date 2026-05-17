@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getKxsjCenterStats,
+  getKxsjGrowthTrend,
   getKxsjOrgStats,
   getKxsjResource,
   getKxsjResourceFacets,
@@ -17,6 +18,16 @@ kxsjRouter.get('/resources', async (req, res, next) => {
   try {
     const result = await listKxsjResources(req.query);
     res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/resources/growth-trend', async (req, res, next) => {
+  try {
+    const days = Math.max(7, Math.min(90, Number(req.query.days) || 30));
+    const trend = await getKxsjGrowthTrend(days);
+    res.json(trend);
   } catch (error) {
     next(error);
   }

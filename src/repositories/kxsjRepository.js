@@ -1,5 +1,64 @@
 import { pool } from '../db/pool.js';
 
+// ── 省级地名规范化 ─────────────────────────────────────────────────
+// region 字段原始值可能是简称（"江苏"）、全称（"江苏省"）或城市名（"南京"）。
+// 统一映射到 DataV GeoJSON 标准省名，聚合后前端可直接绑定地图，无需二次处理。
+const PROVINCE_NORM = {
+  '北京': '北京市', '上海': '上海市', '天津': '天津市', '重庆': '重庆市',
+  '河北': '河北省', '山西': '山西省', '内蒙古': '内蒙古自治区',
+  '辽宁': '辽宁省', '吉林': '吉林省', '黑龙江': '黑龙江省',
+  '江苏': '江苏省', '浙江': '浙江省', '安徽': '安徽省',
+  '福建': '福建省', '江西': '江西省', '山东': '山东省',
+  '河南': '河南省', '湖北': '湖北省', '湖南': '湖南省',
+  '广东': '广东省', '广西': '广西壮族自治区', '海南': '海南省',
+  '四川': '四川省', '贵州': '贵州省', '云南': '云南省',
+  '西藏': '西藏自治区', '陕西': '陕西省', '甘肃': '甘肃省',
+  '青海': '青海省', '宁夏': '宁夏回族自治区', '新疆': '新疆维吾尔自治区',
+  '香港': '香港特别行政区', '澳门': '澳门特别行政区', '台湾': '台湾省',
+};
+// 前缀匹配时优先匹配更长的键（避免"内蒙古"被"内蒙"误截）
+const PROVINCE_ENTRIES = Object.entries(PROVINCE_NORM).sort((a, b) => b[0].length - a[0].length);
+// 所有合法省名全称集合，用于识别已规范化的值
+const VALID_PROVINCES = new Set(Object.values(PROVINCE_NORM));
+
+// 湖泊、河流、城市等地理要素 → 所属省（不以省简称开头的情况）
+const GEOGRAPHIC_FEATURES = {
+  '太湖': '江苏省', '洪泽湖': '江苏省', '鄱阳湖': '江西省',
+  '巢湖': '安徽省', '滇池': '云南省',
+  // 江苏各市（不以"江苏"开头，单独列出）
+  '南京': '江苏省', '扬州': '江苏省', '苏州': '江苏省',
+  '无锡': '江苏省', '常州': '江苏省', '南通': '江苏省',
+  '泰州': '江苏省', '淮安': '江苏省', '盐城': '江苏省',
+  '镇江': '江苏省', '宿迁': '江苏省', '连云港': '江苏省',
+  // 其他明确城市
+  '儋州': '海南省', '大宝山': '广东省', '凡口': '广东省',
+};
+// 地理要素也按名称长度降序排列，防止短名提前截断
+const FEATURE_ENTRIES = Object.entries(GEOGRAPHIC_FEATURES).sort((a, b) => b[0].length - a[0].length);
+
+/**
+ * 将任意 region 原始值规范化为标准省名。
+ * 返回省全称字符串；无法归省则返回 null。
+ *
+ * 匹配顺序：
+ *   1. 精确查表（简称 → 全称）
+ *   2. 已是合法全称（透传）
+ *   3. 地理要素前缀（湖泊/城市名）
+ *   4. 省名前缀匹配（处理"江苏南京市"、"湖北省孝感市安陆市"等复合串）
+ */
+function normalizeProvince(raw) {
+  if (!raw) return null;
+  if (PROVINCE_NORM[raw]) return PROVINCE_NORM[raw];
+  if (VALID_PROVINCES.has(raw)) return raw;
+  for (const [feature, province] of FEATURE_ENTRIES) {
+    if (raw === feature || raw.startsWith(feature)) return province;
+  }
+  for (const [short, full] of PROVINCE_ENTRIES) {
+    if (raw.startsWith(short)) return full;
+  }
+  return null;  // 无法归省
+}
+
 const resourceColumns = `
   id,
   source_id,
@@ -323,6 +382,53 @@ async function arrayFacetQuery(column, limit = 100) {
   return result.rows;
 }
 
+/**
+ * region 专用聚合：
+ *   - 全量扫描（不设 LIMIT），规范化到省级后合并计数
+ *   - 同步统计无 region 记录数 + 无法归省的记录数
+ *   - 末尾追加 { name: '未归属', count: N } 汇总两类缺失
+ */
+async function regionFacetQuery() {
+  const [rawResult, nullResult] = await Promise.all([
+    pool.query(`
+      SELECT region AS name, COUNT(*)::int AS count
+      FROM kxsj_resources
+      WHERE region IS NOT NULL AND region <> ''
+      GROUP BY region
+      ORDER BY count DESC, region
+    `),
+    pool.query(`
+      SELECT COUNT(*)::int AS count
+      FROM kxsj_resources
+      WHERE region IS NULL OR region = ''
+    `),
+  ]);
+
+  const acc = new Map();
+  let unmappableCount = 0;
+
+  for (const row of rawResult.rows) {
+    const province = normalizeProvince(row.name);
+    if (province) {
+      acc.set(province, (acc.get(province) ?? 0) + row.count);
+    } else {
+      unmappableCount += row.count;  // 有 region 但无法归省
+    }
+  }
+
+  const provinces = Array.from(acc.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'));
+
+  const nullCount = Number(nullResult.rows[0]?.count ?? 0);
+  const totalUnassigned = nullCount + unmappableCount;
+  if (totalUnassigned > 0) {
+    provinces.push({ name: '未归属', count: totalUnassigned });
+  }
+
+  return provinces;
+}
+
 export async function getKxsjCenterStats() {
   const result = await pool.query(`
     SELECT
@@ -332,7 +438,9 @@ export async function getKxsjCenterStats() {
       COUNT(*) FILTER (WHERE privacy_type <> 'open'
                          AND privacy_type IS NOT NULL
                          AND privacy_type <> '')::int                    AS restricted_count,
-      MAX(approve_time)                                                   AS latest_update
+      MAX(approve_time)                                                   AS latest_update,
+      COALESCE(SUM(visit_num), 0)::bigint                                AS visit_num,
+      COALESCE(SUM(download_num), 0)::bigint                             AS download_num
     FROM kxsj_resources
     WHERE center_name IS NOT NULL AND center_name <> ''
     GROUP BY center_name
@@ -344,6 +452,50 @@ export async function getKxsjCenterStats() {
     openCount:       Number(r.open_count),
     restrictedCount: Number(r.restricted_count),
     latestUpdate:    r.latest_update ?? null,
+    visitNum:        Number(r.visit_num),
+    downloadNum:     Number(r.download_num),
+  }));
+}
+
+export async function getKxsjGrowthTrend(days = 30) {
+  const safeDays = Math.max(7, Math.min(90, Number(days) || 30));
+  const result = await pool.query(
+    `
+    WITH dates AS (
+      SELECT generate_series(
+        CURRENT_DATE - ($1::int - 1),
+        CURRENT_DATE,
+        INTERVAL '1 day'
+      )::date AS d
+    ),
+    created_counts AS (
+      SELECT create_time::date AS date, COUNT(*)::int AS cnt
+      FROM kxsj_resources
+      WHERE create_time::date >= CURRENT_DATE - ($1::int - 1)
+      GROUP BY create_time::date
+    ),
+    approved_counts AS (
+      SELECT approve_time::date AS date, COUNT(*)::int AS cnt
+      FROM kxsj_resources
+      WHERE approve_time IS NOT NULL
+        AND approve_time::date >= CURRENT_DATE - ($1::int - 1)
+      GROUP BY approve_time::date
+    )
+    SELECT
+      dates.d::text AS date,
+      COALESCE(c.cnt, 0) AS created,
+      COALESCE(a.cnt, 0) AS approved
+    FROM dates
+    LEFT JOIN created_counts c ON c.date = dates.d
+    LEFT JOIN approved_counts a ON a.date = dates.d
+    ORDER BY dates.d
+    `,
+    [safeDays],
+  );
+  return result.rows.map((r) => ({
+    date:     r.date,
+    created:  Number(r.created),
+    approved: Number(r.approved),
   }));
 }
 
@@ -387,7 +539,7 @@ export async function getKxsjResourceFacets() {
     facetQuery('resource_type_name'),
     facetQuery('template_name'),
     arrayFacetQuery('subjects'),
-    facetQuery('region'),
+    regionFacetQuery(),
     facetQuery('organization_name'),
     facetQuery('privacy_type'),
     facetQuery('license'),
