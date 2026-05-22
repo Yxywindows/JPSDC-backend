@@ -358,27 +358,33 @@ export async function getKxsjResourceStats() {
   };
 }
 
-async function facetQuery(column, whereSql = `${column} IS NOT NULL AND ${column} <> ''`) {
-  const result = await pool.query(`
-    SELECT ${column} AS name, COUNT(*)::int AS count
-    FROM kxsj_resources
-    WHERE ${whereSql}
-    GROUP BY ${column}
-    ORDER BY count DESC, name
-    LIMIT 50
-  `);
+async function facetQuery(column, { whereSql, extraWhere = '', values = [] } = {}) {
+  const baseWhere = whereSql ?? `${column} IS NOT NULL AND ${column} <> ''`;
+  const fullWhere = extraWhere ? `${baseWhere} AND ${extraWhere}` : baseWhere;
+  const result = await pool.query(
+    `SELECT ${column} AS name, COUNT(*)::int AS count
+     FROM kxsj_resources
+     WHERE ${fullWhere}
+     GROUP BY ${column}
+     ORDER BY count DESC, name
+     LIMIT 50`,
+    values,
+  );
   return result.rows;
 }
 
-async function arrayFacetQuery(column, limit = 100) {
-  const result = await pool.query(`
-    SELECT item AS name, COUNT(*)::int AS count
-    FROM kxsj_resources, UNNEST(${column}) AS item
-    WHERE item IS NOT NULL AND item <> ''
-    GROUP BY item
-    ORDER BY count DESC, name
-    LIMIT ${limit}
-  `);
+async function arrayFacetQuery(column, { limit = 100, extraWhere = '', values = [] } = {}) {
+  const baseWhere = `item IS NOT NULL AND item <> ''`;
+  const fullWhere = extraWhere ? `${baseWhere} AND ${extraWhere}` : baseWhere;
+  const result = await pool.query(
+    `SELECT item AS name, COUNT(*)::int AS count
+     FROM kxsj_resources, UNNEST(${column}) AS item
+     WHERE ${fullWhere}
+     GROUP BY item
+     ORDER BY count DESC, name
+     LIMIT ${limit}`,
+    values,
+  );
   return result.rows;
 }
 
@@ -524,7 +530,10 @@ export async function getKxsjOrgStats() {
   }));
 }
 
-export async function getKxsjResourceFacets() {
+export async function getKxsjResourceFacets({ centerName } = {}) {
+  const extraWhere = centerName ? `center_name = $1` : '';
+  const values = centerName ? [centerName] : [];
+
   const [
     resourceTypes,
     templates,
@@ -536,15 +545,15 @@ export async function getKxsjResourceFacets() {
     keywords,
     centers,
   ] = await Promise.all([
-    facetQuery('resource_type_name'),
-    facetQuery('template_name'),
-    arrayFacetQuery('subjects'),
+    facetQuery('resource_type_name', { extraWhere, values }),
+    facetQuery('template_name', { extraWhere, values }),
+    arrayFacetQuery('subjects', { extraWhere, values }),
     regionFacetQuery(),
-    facetQuery('organization_name'),
-    facetQuery('privacy_type'),
-    facetQuery('license'),
-    arrayFacetQuery('keywords'),
-    facetQuery('center_name'),
+    facetQuery('organization_name', { extraWhere, values }),
+    facetQuery('privacy_type', { extraWhere, values }),
+    facetQuery('license', { extraWhere, values }),
+    arrayFacetQuery('keywords', { extraWhere, values }),
+    facetQuery('center_name', { extraWhere, values }),
   ]);
 
   return {

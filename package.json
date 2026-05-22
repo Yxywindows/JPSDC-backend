@@ -8,12 +8,14 @@
     "db:migrate": "node src/db/migrate.js",
     "db:seed-topics": "node src/scripts/seedTopics.js",
     "import:metadata": "node src/scripts/importNnuMetadata.js",
-    "import:kxsj": "node src/scripts/importKxsjMetadata.js"
+    "import:kxsj": "node src/scripts/importKxsjMetadata.js",
+    "parse:kxsj-live-sample": "node src/scripts/parseKxsjLiveSample.js"
   },
   "dependencies": {
     "axios": "^1.7.9",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "https-proxy-agent": "^5.0.1",
     "pg": "^8.13.1"
   }
 }

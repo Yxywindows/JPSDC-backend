@@ -32,6 +32,16 @@ app.use('/api/topics', topicsRouter);
 
 app.use((error, _req, res, _next) => {
   console.error(error);
+  if (error?.isAxiosError) {
+    res.status(502).json({
+      error: 'kxsj upstream request failed',
+      message: error.message,
+      code: error.code,
+      status: error.response?.status,
+      detail: error.response?.data ?? null,
+    });
+    return;
+  }
   res.status(500).json({ error: 'internal server error' });
 });
 

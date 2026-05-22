@@ -1,5 +1,17 @@
 import express from 'express';
 import {
+  buildKxsjResourcePayload,
+  getKxsjHomeLive,
+  getKxsjHomeSubjectAreasLive,
+  getKxsjResourceFacetsLive,
+  getKxsjResourceStatsLive,
+  getKxsjResourceLive,
+  getKxsjSpecialLive,
+  listKxsjResourcesLive,
+  listKxsjSpecialsLive,
+  postKxsjResourcePayload,
+} from '../services/kxsjLiveClient.js';
+import {
   getKxsjCenterStats,
   getKxsjGrowthTrend,
   getKxsjOrgStats,
@@ -13,6 +25,102 @@ import {
 } from '../repositories/kxsjRepository.js';
 
 export const kxsjRouter = express.Router();
+
+kxsjRouter.post('/live/resources/raw', async (req, res, next) => {
+  try {
+    const payload = Object.keys(req.body || {}).length
+      ? req.body
+      : buildKxsjResourcePayload(req.query);
+    const result = await postKxsjResourcePayload(payload);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/live/resources/payload', (req, res) => {
+  res.json(buildKxsjResourcePayload(req.query));
+});
+
+kxsjRouter.get('/live/home', async (req, res, next) => {
+  try {
+    const home = await getKxsjHomeLive(req.query);
+    res.json(home);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/live/home/subject-areas', async (req, res, next) => {
+  try {
+    const subjectAreas = await getKxsjHomeSubjectAreasLive(req.query);
+    res.json({ data: subjectAreas });
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/live/resources', async (req, res, next) => {
+  try {
+    const result = await listKxsjResourcesLive(req.query);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/live/resources/facets', async (req, res, next) => {
+  try {
+    const facets = await getKxsjResourceFacetsLive(req.query);
+    res.json(facets);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/live/resources/stats', async (req, res, next) => {
+  try {
+    const stats = await getKxsjResourceStatsLive(req.query);
+    res.json(stats);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/live/resources/:id', async (req, res, next) => {
+  try {
+    const resource = await getKxsjResourceLive(req.params.id, req.query);
+    if (!resource) {
+      res.status(404).json({ error: 'resource not found' });
+      return;
+    }
+    res.json({ data: resource });
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/live/specials', async (req, res, next) => {
+  try {
+    const result = await listKxsjSpecialsLive(req.query);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+kxsjRouter.get('/live/specials/:id', async (req, res, next) => {
+  try {
+    const special = await getKxsjSpecialLive(req.params.id, req.query);
+    if (!special) {
+      res.status(404).json({ error: 'special not found' });
+      return;
+    }
+    res.json({ data: special });
+  } catch (error) {
+    next(error);
+  }
+});
 
 kxsjRouter.get('/resources', async (req, res, next) => {
   try {
@@ -60,9 +168,10 @@ kxsjRouter.get('/resources/org-stats', async (_req, res, next) => {
   }
 });
 
-kxsjRouter.get('/resources/facets', async (_req, res, next) => {
+kxsjRouter.get('/resources/facets', async (req, res, next) => {
   try {
-    const facets = await getKxsjResourceFacets();
+    const { centerName } = req.query;
+    const facets = await getKxsjResourceFacets({ centerName: centerName || undefined });
     res.json(facets);
   } catch (error) {
     next(error);
