@@ -1,3 +1,7 @@
+-- topic_categories: 专题分类配置表
+-- topic_dataset_relations 已移除：原来依赖 datasets 表，
+-- 而 datasets 表已删除（资源数据全部走实时 KXSJ Live API）。
+
 CREATE TABLE IF NOT EXISTS topic_categories (
   id             SERIAL PRIMARY KEY,
   name           TEXT NOT NULL,
@@ -11,16 +15,4 @@ CREATE TABLE IF NOT EXISTS topic_categories (
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS topic_dataset_relations (
-  id               BIGSERIAL PRIMARY KEY,
-  topic_id         INTEGER NOT NULL REFERENCES topic_categories(id) ON DELETE CASCADE,
-  dataset_id       BIGINT  NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,
-  matched_keywords TEXT[]  NOT NULL DEFAULT '{}',
-  match_score      INTEGER NOT NULL DEFAULT 0,
-  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE(topic_id, dataset_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_tdr_topic_id ON topic_dataset_relations(topic_id);
-CREATE INDEX IF NOT EXISTS idx_tdr_score    ON topic_dataset_relations(topic_id, match_score DESC);
-CREATE INDEX IF NOT EXISTS idx_tc_sort      ON topic_categories(sort_order);
+CREATE INDEX IF NOT EXISTS idx_tc_sort ON topic_categories(sort_order);

@@ -304,14 +304,15 @@ export async function listKxsjResourcesLive(query = {}) {
 export async function getKxsjResourceLive(idOrSourceId, query = {}) {
   const detailId = String(idOrSourceId);
   const examine = query.examine ?? 0;
-  const key = `resource-detail:${detailId}:${examine}`;
+  const centerName = query.centerName || null;
+  const key = `resource-detail:${detailId}:${examine}:${centerName || ''}`;
   return cached(key, DETAIL_CACHE_TTL_MS, async () => {
     let detailError = null;
     try {
       const rawDetail = await requestKxsjJson('GET', '/api/resources/getResourcesDetails', {
         params: { id: detailId, examine },
       });
-      if (rawDetail?.data) return normalizeKxsjResource(rawDetail.data);
+      if (rawDetail?.data) return normalizeKxsjResource(rawDetail.data, { centerName });
     } catch (error) {
       detailError = error;
     }
@@ -340,7 +341,7 @@ export async function getKxsjResourceLive(idOrSourceId, query = {}) {
         || row.es_id === detailId
         || row.rootId === detailId
         || row.resourcesId === detailId);
-      if (match) return normalizeKxsjResource(match);
+      if (match) return normalizeKxsjResource(match, { centerName });
     }
 
     if (detailError) throw detailError;

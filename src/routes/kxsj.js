@@ -23,8 +23,38 @@ import {
   listKxsjResources,
   listKxsjSpecials,
 } from '../repositories/kxsjRepository.js';
+import { resolveSubcenterInfo } from '../repositories/accessRequestRepository.js';
 
 export const kxsjRouter = express.Router();
+
+function withSubcenterFields(resource, subcenter) {
+  if (!resource || !subcenter) return resource;
+  resource.subcenter = subcenter;
+  resource.center_code = resource.center_code ?? subcenter.kxsjCode ?? null;
+  resource.center_name = resource.center_name ?? subcenter.name ?? null;
+  resource.centerCode = resource.center_code;
+  resource.centerName = resource.center_name;
+  return resource;
+}
+
+async function attachSubcenterInfo(resource, fallbackId, fallbackCenterName) {
+  if (!resource) return resource;
+  const resourceId = resource.source_id ?? resource.root_id ?? resource.resources_id ?? fallbackId;
+  const centerName = resource.center_name ?? resource.centerName ?? fallbackCenterName;
+  const subcenter = await resolveSubcenterInfo(
+    'kxsj',
+    resourceId,
+    resource.center_code ?? resource.centerCode,
+    centerName,
+  );
+  return withSubcenterFields(resource, subcenter);
+}
+
+async function getKxsjResourceWithOwnership(id, fallbackCenterName) {
+  const localResource = await getKxsjResource(id);
+  if (localResource) return attachSubcenterInfo(localResource, id, fallbackCenterName);
+  return null;
+}
 
 kxsjRouter.post('/live/resources/raw', async (req, res, next) => {
   try {
@@ -94,6 +124,7 @@ kxsjRouter.get('/live/resources/:id', async (req, res, next) => {
       res.status(404).json({ error: 'resource not found' });
       return;
     }
+    await attachSubcenterInfo(resource, req.params.id, req.query.centerName);
     res.json({ data: resource });
   } catch (error) {
     next(error);
@@ -189,7 +220,7 @@ kxsjRouter.get('/resources/themes', async (_req, res, next) => {
 
 kxsjRouter.get('/resources/:id', async (req, res, next) => {
   try {
-    const resource = await getKxsjResource(req.params.id);
+    const resource = await getKxsjResourceWithOwnership(req.params.id, req.query.centerName);
     if (!resource) {
       res.status(404).json({ error: 'resource not found' });
       return;

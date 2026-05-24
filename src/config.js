@@ -5,6 +5,7 @@ dotenv.config();
 export const config = {
   port: Number(process.env.PORT || 3001),
   databaseUrl: process.env.DATABASE_URL || 'postgres://scidata:scidata_dev_password@localhost:5432/scidata',
+  subCenterApiKey: process.env.SUBCENTER_API_KEY || 'geo-spatial-internal-key-2026',
   importSourceFile: process.env.IMPORT_SOURCE_FILE || 'nnu_geodata_all.json',
   importFetchApi: String(process.env.IMPORT_FETCH_API ?? 'true').toLowerCase() !== 'false',
   importApiDelayMs: Number(process.env.IMPORT_API_DELAY_MS || 250),
